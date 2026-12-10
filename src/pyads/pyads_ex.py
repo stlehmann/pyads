@@ -9,6 +9,7 @@ from typing import Union, Callable, Any, Tuple, Type, Optional, List, Dict
 import ctypes
 import os
 import platform
+import re
 import socket
 import struct
 import sys
@@ -949,6 +950,38 @@ def adsGetSymbolInfo(port: int, address: AmsAddr, data_name: str) -> SAdsSymbolE
     return symbol_info
 
 
+def _get_string_layout(symbol: SAdsSymbolEntry, char_size: int) -> Tuple[int, int]:
+    """Get the number of characters and the element size of a (W)STRING symbol.
+
+    For ``STRING``, ``STRING(20)``, ``ARRAY [0..1] OF WSTRING(5)`` etc. the length
+    is taken from the type name. Alias types such as ``Tc2_System.T_MaxString``
+    don't carry a length in their name, so for those the element size is derived
+    from the array bounds, or the symbol is treated as a single string.
+
+    :param symbol: symbol info of a STRING or WSTRING variable
+    :param int char_size: size of one character in bytes (1 for STRING,
+        2 for WSTRING)
+    :return: number of characters per element (-1 if the symbol is a single
+        string of unknown length) and size of one element in bytes
+    :rtype: Tuple[int, int]
+    """
+    base_type = symbol.symbol_type.upper().rsplit(" OF ", 1)[-1].strip()
+    if re.search(r"(^|[.\s])W?STRING(\(\d+\))?$", base_type) is not None:
+        num_chars = get_num_of_chars(symbol.symbol_type)
+        return num_chars, (num_chars + 1) * char_size
+
+    # Alias type: count the elements of all (nested or multi-dimensional) bounds
+    bounds = re.findall(r"(-?\d+)\s*\.\.\s*(-?\d+)", symbol.symbol_type)
+    num_elements = 1
+    for lower, upper in bounds:
+        num_elements *= int(upper) - int(lower) + 1
+    if bounds and num_elements > 0 and symbol.size % num_elements == 0:
+        element_size = symbol.size // num_elements
+        return element_size // char_size - 1, element_size
+
+    return -1, symbol.size
+
+
 def adsSumReadBytes(
     port: int,
     address: AmsAddr,
@@ -1026,9 +1059,10 @@ def adsSumRead(
                 value = sum_response[
                     offset: offset + data_symbols[data_name].size]
             elif data_symbols[data_name].dataType == ADST_STRING:
-                num_string_chars = get_num_of_chars(data_symbols[data_name].symbol_type)
-                # String size in PLC + null-terminator 1 Byte
-                element_size = num_string_chars + 1
+                # Characters and bytes per element (1 byte per char + null-terminator)
+                num_string_chars, element_size = _get_string_layout(
+                    data_symbols[data_name], 1
+                )
 
                 if num_string_chars != -1 and data_symbols[data_name].size/element_size != 1:
                     value = []
@@ -1043,9 +1077,10 @@ def adsSumRead(
                     value = bytearray(sum_response[offset: offset + null_idx]).decode("utf-8")
 
             elif data_symbols[data_name].dataType == ADST_WSTRING:
-                num_string_chars = get_num_of_chars(data_symbols[data_name].symbol_type)
-                # WString size in PLC (2 Bytes per char) + null-terminator 2 Byte
-                element_size = ((num_string_chars*2) + 2)
+                # Characters and bytes per element (2 bytes per char + null-terminator)
+                num_string_chars, element_size = _get_string_layout(
+                    data_symbols[data_name], 2
+                )
                 if num_string_chars != -1 and data_symbols[data_name].size/element_size != 1:
                     value = []
                     # For each element - Process the the string and add to value array
@@ -1155,9 +1190,10 @@ def adsSumWrite(
         if data_name in structured_data_names:
             buf[offset: offset + data_symbols[data_name].size] = value
         elif data_symbols[data_name].dataType == ADST_STRING:
-            num_string_chars = get_num_of_chars(data_symbols[data_name].symbol_type)
-            # String size in PLC + null-terminator 1 Byte
-            element_size = (num_string_chars + 1)
+            # Characters and bytes per element (1 byte per char + null-terminator)
+            num_string_chars, element_size = _get_string_layout(
+                data_symbols[data_name], 1
+            )
 
             if num_string_chars != -1 and data_symbols[data_name].size/element_size != 1:
                 for i, element in enumerate(value):
@@ -1166,9 +1202,10 @@ def adsSumWrite(
             else:
                 buf[offset: offset + len(value)] = value.encode("utf-8")
         elif data_symbols[data_name].dataType == ADST_WSTRING:
-            num_string_chars = get_num_of_chars(data_symbols[data_name].symbol_type)
-            # WString size in PLC (2 Bytes per char) + null-terminator 2 Byte
-            element_size = ((num_string_chars*2) + 2)
+            # Characters and bytes per element (2 bytes per char + null-terminator)
+            num_string_chars, element_size = _get_string_layout(
+                data_symbols[data_name], 2
+            )
             if num_string_chars != -1 and data_symbols[data_name].size/element_size != 1:
                 for i, element in enumerate(value):
                     current_offset = offset + (element_size * i)

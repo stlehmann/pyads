@@ -1737,6 +1737,60 @@ class AdsApiTestCaseAdvanced(unittest.TestCase):
         self.assertEqual(read_values, expected_result)
 
 
+    def test_read_write_list_string_alias_types(self):
+        """(W)STRING alias types without a length in their name are not arrays.
+
+        E.g. ``Tc2_System.T_MaxString`` is a STRING(255). Its length can't be
+        parsed from the type name, which made sum read/write treat it as an array
+        of STRING(80).
+        """
+        self.handler.add_variable(PLCVariable(
+            name="max_str",
+            value=b"hello".ljust(256, b"\x00"),
+            ads_type=constants.ADST_STRING,
+            symbol_type="Tc2_System.T_MaxString"))
+        self.handler.add_variable(PLCVariable(
+            name="wstr_alias",
+            value="hi".encode("utf-16-le").ljust(512, b"\x00"),
+            ads_type=constants.ADST_WSTRING,
+            symbol_type="T_MyWString"))
+        self.handler.add_variable(PLCVariable(
+            name="max_str_arr",
+            value=b"a".ljust(256, b"\x00") + b"b".ljust(256, b"\x00"),
+            ads_type=constants.ADST_STRING,
+            symbol_type="ARRAY [0..1] OF Tc2_System.T_MaxString"))
+        self.handler.add_variable(PLCVariable(
+            name="max_str_2d",
+            value=b"".join(c.ljust(256, b"\x00") for c in (b"e", b"f", b"g", b"h")),
+            ads_type=constants.ADST_STRING,
+            symbol_type="ARRAY [0..1, 1..2] OF T_MaxString"))
+
+        names = ["max_str", "wstr_alias", "max_str_arr", "max_str_2d"]
+        with self.plc:
+            self.assertEqual(
+                {
+                    "max_str": "hello",
+                    "wstr_alias": "hi",
+                    "max_str_arr": ["a", "b"],
+                    "max_str_2d": ["e", "f", "g", "h"],
+                },
+                self.plc.read_list_by_name(names),
+            )
+
+            new_values = {
+                "max_str": "x" * 200,
+                "wstr_alias": "world",
+                "max_str_arr": ["c" * 100, "d"],
+                "max_str_2d": ["i", "j", "k", "l"],
+            }
+            errors = self.plc.write_list_by_name(new_values)
+            self.assertEqual({name: "no error" for name in names}, errors)
+            self.assertEqual(new_values, self.plc.read_list_by_name(names))
+
+        self.assertEqual(
+            b"x" * 200 + bytes(56), self.handler.get_variable_by_name("max_str").value
+        )
+
     def test_read_write_list_int_array(self):
         expected_int_array = [123, 456, 789]
 
