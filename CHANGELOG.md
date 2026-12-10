@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - [#539](https://github.com/stlehmann/pyads/pull/539) Fix `AdvancedHandler` test server: unique notification handles, survive abrupt disconnects/handler exceptions, per-item `SUMUP_WRITE` error codes
 - [#541](https://github.com/stlehmann/pyads/pull/541) Declare `meson` and `ninja` in `build-system.requires` so building from source works under PEP 517 build isolation
+- [#564](https://github.com/stlehmann/pyads/pull/564) `read_list_by_name` and `write_list_by_name` handle `STRING`/`WSTRING` alias types without a length in their name (e.g. `Tc2_System.T_MaxString`) as a single string instead of an array of `STRING(80)`, and arrays of them by their bounds (related to [#453](https://github.com/stlehmann/pyads/issues/453))
 - [#501](https://github.com/stlehmann/pyads/issues/501) **Breaking:** `read_list_by_name` now returns a one-element list for `ARRAY[1..1]` symbols (including negative bounds such as `ARRAY[-1..-1]`) instead of a bare scalar, matching `read_by_name`
 - [#501](https://github.com/stlehmann/pyads/issues/501) `write_list_by_name` now accepts a one-element list for `ARRAY[1..1]` symbols, which previously raised `struct.error`
 
