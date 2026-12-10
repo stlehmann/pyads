@@ -1906,6 +1906,73 @@ class AdsApiTestCaseAdvanced(unittest.TestCase):
                 self.plc.read_list_by_name(["arr_of_one"]),
             )
 
+    def _add_sum_write_string_variables(self):
+        for name in ("str_a", "str_b"):
+            self.handler.add_variable(PLCVariable(
+                name=name,
+                value=bytes(6),
+                ads_type=constants.ADST_STRING,
+                symbol_type="STRING(5)"))
+        for name in ("wstr_a", "wstr_b"):
+            self.handler.add_variable(PLCVariable(
+                name=name,
+                value=bytes(12),
+                ads_type=constants.ADST_WSTRING,
+                symbol_type="WSTRING(5)"))
+        self.handler.add_variable(PLCVariable(
+            name="str_arr",
+            value=bytes(12),
+            ads_type=constants.ADST_STRING,
+            symbol_type="ARRAY [0..1] OF STRING(5)"))
+
+    def test_write_list_by_name_non_ascii_string(self):
+        """Non-ASCII (W)STRING values must not grow the sum write request."""
+        self._add_sum_write_string_variables()
+
+        values = {"str_a": "äö", "str_b": "xy", "wstr_a": "\U0001F600ab", "wstr_b": "z"}
+        with self.plc:
+            with mock.patch(
+                "pyads.pyads_ex.adsSumWriteBytes",
+                wraps=pyads.pyads_ex.adsSumWriteBytes,
+            ) as sum_write_bytes:
+                errors = self.plc.write_list_by_name(values)
+            # 12 header bytes per variable plus the declared variable sizes
+            sent_buffer = sum_write_bytes.call_args[0][3]
+            self.assertEqual(4 * 12 + 6 + 6 + 12 + 12, len(sent_buffer))
+            self.assertEqual({name: "no error" for name in values}, errors)
+            self.assertEqual(values, self.plc.read_list_by_name(list(values)))
+
+        self.assertEqual(
+            "äö".encode("utf-8") + b"\x00\x00",
+            self.handler.get_variable_by_name("str_a").value[:6],
+        )
+        self.assertEqual(b"xy\x00\x00\x00\x00", self.handler.get_variable_by_name("str_b").value)
+
+    def test_write_list_by_name_string_too_long(self):
+        """(W)STRING values that do not fit must raise instead of overflowing."""
+        self._add_sum_write_string_variables()
+
+        too_long = [
+            {"str_a": "abcdef", "str_b": "x"},  # no room for the terminator
+            {"str_a": "abcdefghij", "str_b": "x"},  # spills into str_b
+            {"str_a": "äää", "str_b": "x"},  # 3 characters, but 6 bytes
+            {"wstr_a": "abcdef", "wstr_b": "x"},
+            {"wstr_a": "\U0001F600" * 3, "wstr_b": "x"},  # 3 characters, 12 bytes
+            {"str_arr": ["abcdef", "x"]},
+            {"str_arr": ["a", "b", "c"]},  # more elements than the array has
+        ]
+        with self.plc:
+            for values in too_long:
+                with self.subTest(values=values):
+                    with self.assertRaises(ValueError):
+                        self.plc.write_list_by_name(values)
+
+        # nothing was sent to the PLC
+        self.assertEqual(bytes(6), self.handler.get_variable_by_name("str_a").value)
+        self.assertEqual(bytes(6), self.handler.get_variable_by_name("str_b").value)
+        self.assertEqual(bytes(12), self.handler.get_variable_by_name("wstr_a").value)
+        self.assertEqual(bytes(12), self.handler.get_variable_by_name("str_arr").value)
+
     def test_wstring_struct(self):
         wstring_structure_def = (
             ("name", pyads.PLCTYPE_WSTRING, 1),
