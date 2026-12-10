@@ -1117,6 +1117,47 @@ def adsSumWriteBytes(
     return error_descriptions
 
 
+def _pack_plc_string(
+    buf: bytearray,
+    offset: int,
+    encoded: bytes,
+    size: int,
+    terminator_size: int,
+    data_name: str,
+) -> None:
+    """Copy an encoded (W)STRING into a sum write buffer.
+
+    The value must fit into ``size`` bytes including its null terminator.
+    Otherwise it would spill into the following element or variable, or, for
+    non-ASCII values, grow the buffer and shift all following data.
+
+    :param bytearray buf: zero-initialised sum write buffer
+    :param int offset: start of the string in ``buf``
+    :param bytes encoded: encoded string value, without terminator
+    :param int size: number of bytes reserved for the string in the PLC
+    :param int terminator_size: size of the null terminator (1 for STRING,
+        2 for WSTRING)
+    :param str data_name: variable name, used in the error message
+    """
+    max_size = size - terminator_size
+    if len(encoded) > max_size:
+        raise ValueError(
+            "Value for '{0}' is {1} bytes long when encoded, but at most {2} "
+            "bytes fit into the PLC string.".format(data_name, len(encoded), max_size)
+        )
+    buf[offset: offset + len(encoded)] = encoded
+
+
+def _check_num_string_elements(data_name: str, value: Any, num_elements: int) -> None:
+    """Raise ValueError if a (W)STRING array value has too many elements."""
+    if len(value) > num_elements:
+        raise ValueError(
+            "Value for '{0}' has {1} elements, but the PLC array only has {2}.".format(
+                data_name, len(value), num_elements
+            )
+        )
+
+
 def adsSumWrite(
     port: int,
     address: AmsAddr,
@@ -1160,21 +1201,55 @@ def adsSumWrite(
             element_size = (num_string_chars + 1)
 
             if num_string_chars != -1 and data_symbols[data_name].size/element_size != 1:
+                _check_num_string_elements(
+                    data_name, value, data_symbols[data_name].size // element_size
+                )
                 for i, element in enumerate(value):
                     current_offset = offset + (element_size * i)
-                    buf[current_offset: current_offset + len(element)] = element.encode("utf-8")
+                    _pack_plc_string(
+                        buf,
+                        current_offset,
+                        element.encode("utf-8"),
+                        element_size,
+                        1,
+                        data_name,
+                    )
             else:
-                buf[offset: offset + len(value)] = value.encode("utf-8")
+                _pack_plc_string(
+                    buf,
+                    offset,
+                    value.encode("utf-8"),
+                    data_symbols[data_name].size,
+                    1,
+                    data_name,
+                )
         elif data_symbols[data_name].dataType == ADST_WSTRING:
             num_string_chars = get_num_of_chars(data_symbols[data_name].symbol_type)
             # WString size in PLC (2 Bytes per char) + null-terminator 2 Byte
             element_size = ((num_string_chars*2) + 2)
             if num_string_chars != -1 and data_symbols[data_name].size/element_size != 1:
+                _check_num_string_elements(
+                    data_name, value, data_symbols[data_name].size // element_size
+                )
                 for i, element in enumerate(value):
                     current_offset = offset + (element_size * i)
-                    buf[current_offset: current_offset + (2 * len(element))] = element.encode("utf-16-le")
+                    _pack_plc_string(
+                        buf,
+                        current_offset,
+                        element.encode("utf-16-le"),
+                        element_size,
+                        2,
+                        data_name,
+                    )
             else:
-                buf[offset: offset + 2 * len(value)] = value.encode("utf-16-le")
+                _pack_plc_string(
+                    buf,
+                    offset,
+                    value.encode("utf-16-le"),
+                    data_symbols[data_name].size,
+                    2,
+                    data_name,
+                )
         else:
             symbol = data_symbols[data_name]
             plc_type = ads_type_to_ctype[symbol.dataType]
