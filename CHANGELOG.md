@@ -22,6 +22,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - [#501](https://github.com/stlehmann/pyads/issues/501) Passing a scalar to `write_list_by_name` for an `ARRAY[1..1]` symbol emits a `DeprecationWarning`; pass a one-element list instead. Scalars will be rejected in a future release
 
+### Fixed
+
+- [#334](https://github.com/stlehmann/pyads/issues/334) Fix the device notification examples in the docs, which passed the `(notification_handle, user_handle)` tuple to `Connection.del_device_notification` as one argument
+
 ### Removed
 
 - [#551](https://github.com/stlehmann/pyads/issues/551) Drop support for Python 3.9, which is end-of-life; pyads now requires Python 3.10 or later
