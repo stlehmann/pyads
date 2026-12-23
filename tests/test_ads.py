@@ -889,6 +889,21 @@ class AdsTest(unittest.TestCase):
         # fmt: on
         self.assertEqual(bytes_list, pyads.bytes_from_dict(values, structure_def))
 
+    def test_bytes_from_dict_single_nested_structure(self) -> None:
+        """Test bytes_from_dict with nested structures that are not arrays."""
+        inner_def = (("iVar", pyads.PLCTYPE_INT, 1),)
+        middle_def = (("bVar", pyads.PLCTYPE_BYTE, 1), ("inner", inner_def, 1))
+        outer_def = (("middle", middle_def, 1), ("iVar", pyads.PLCTYPE_INT, 1))
+        values = {"middle": {"bVar": 1, "inner": {"iVar": 2}}, "iVar": 3}
+        bytes_list = [1, 2, 0, 3, 0]
+
+        self.assertEqual(bytes_list, pyads.bytes_from_dict(values, outer_def))
+        self.assertEqual(values, pyads.dict_from_bytes(bytes_list, outer_def))
+
+        # a one-element list is accepted as well
+        values = {"middle": [values["middle"]], "iVar": 3}
+        self.assertEqual(bytes_list, pyads.bytes_from_dict(values, outer_def))
+
     def test_dict_slice_generator(self):
         """test _dict_slice_generator function."""
         test_dict = {

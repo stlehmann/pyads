@@ -451,7 +451,8 @@ def bytes_from_dict(
                     byte_list.extend(remaining_bytes * [0])
                 elif type(plc_datatype) is tuple:
                     bytecount = bytes_from_dict(
-                        values=var[i], structure_def=plc_datatype
+                        values=var[i] if size > 1 else var,
+                        structure_def=plc_datatype,
                     )
                     byte_list += bytecount
                 elif plc_datatype not in DATATYPE_MAP:
