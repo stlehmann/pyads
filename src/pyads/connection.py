@@ -885,7 +885,7 @@ class Connection(object):
             >>>     handles = plc.add_device_notification("GVL.myvalue", atr, mycallback)
             >>>
             >>>     # Remove notification
-            >>>     plc.del_device_notification(handles)
+            >>>     plc.del_device_notification(*handles)
 
         Note: the `user_handle` (passed or returned) is the same as the handle returned from
         :meth:`Connection.get_handle()`.
@@ -1062,7 +1062,7 @@ class Connection(object):
                         >>>     handles = plc.add_device_notification("GVL.myvalue", attr, mycallback)
                         >>>
                         >>>     # Remove notification
-                        >>>     plc.del_device_notification(handles)
+                        >>>     plc.del_device_notification(*handles)
                         """
         contents = notification.contents
         data_size = contents.cbSampleSize
